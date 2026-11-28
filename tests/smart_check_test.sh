@@ -55,6 +55,29 @@ assert_case balanced ata_temperature.json "FAIL /dev/test severity=degraded|temp
 assert_case balanced nvme_wear.json "FAIL /dev/test severity=degraded|nvme_percentage_used=85>=80"
 assert_case balanced malformed.json "FAIL /dev/test severity=critical|jq_parse_failed"
 
+self_test_failures=0
+while IFS=$'\t' read -r name status expected; do
+    jq --argjson status "$status" \
+        '.ata_smart_self_test_log.standard.table[0].status = $status' \
+        "${FIXTURES}/ata_self_test_failure.json" > "${tmpdir}/self-test.json"
+    for policy in balanced paranoid; do
+        out="$(SMART_POLICY="$policy" run_case "${tmpdir}/self-test.json")"
+        if [[ "$out" != "$expected" ]]; then
+            printf 'FAIL: %s/%s: expected %s, got %s\n' "$policy" "$name" "$expected" "$out" >&2
+            ((self_test_failures += 1))
+        fi
+    done
+done <<'CASES'
+completed	{"value":0,"string":"Completed without error","passed":true}	OK /dev/test
+host-aborted	{"value":16,"string":"Aborted by host"}	OK /dev/test
+host-aborted-false	{"value":16,"string":"Aborted by host","passed":false}	OK /dev/test
+host-aborted-with-remaining	{"value":25,"string":"Aborted by host","passed":false}	OK /dev/test
+host-aborted-text-only	{"string":"Aborted by host","passed":false}	OK /dev/test
+read-failure	{"value":121,"string":"Completed: read failure","passed":false}	FAIL /dev/test severity=critical|self_test_failures=1
+read-failure-with-abort-text	{"value":121,"string":"Aborted by host","passed":false}	FAIL /dev/test severity=critical|self_test_failures=1
+CASES
+(( self_test_failures == 0 )) || fail "${self_test_failures} ATA self-test cases failed"
+
 fixture "${tmpdir}/exit-warning.json" <<'JSON'
 {
   "smartctl": {"exit_status": 4},

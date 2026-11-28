@@ -67,6 +67,13 @@ DATA="$(jq -r '
     def error_name: ((.name // "") | test("Error|Uncorrect|Realloc|Pending|Timeout|Retry|Bad_Block|CRC|End-to-End|Multi_Zone|Fail"; "i"));
     def attr_label: "\(.name // "attr")(\(.id))=\(.raw.value // 0)";
 
+    # The ATA status high nibble is 1 for a host abort.
+    del(.ata_smart_self_test_log.standard.table[]? | select(
+        if .status.value == null then
+            (.status.string // "" | test("^Aborted by host$"; "i"))
+        else
+            (.status.value >= 16 and .status.value < 32)
+        end)) |
     [
       (.smartctl.exit_status // 0 | tostring),
       (if .smart_status then "1" else "0" end),
